@@ -1,0 +1,52 @@
+
+{
+  "test_cases": [
+    {
+      "id": 1,
+      "query": "Create an invoice for $50",
+      "expected_category": "invoice",
+      "expected_tools": ["create_invoice"],
+      "evaluation_type": "routing_and_tool_selection"
+    },
+    {
+      "id": 2,
+      "query": "What invoice tools are available?",
+      "expected_category": "system_search",
+      "expected_tools": [
+        "create_invoice",
+        "get_invoice",
+        "send_invoice",
+        "list_invoices"
+      ],
+      "evaluation_type": "routing_and_tool_discovery"
+    },
+    {
+      "id": 3,
+      "query": "Check my PayPal order status",
+      "expected_category": "payment",
+      "expected_tools": ["get_order_details"],
+      "evaluation_type": "routing_and_tool_selection"
+    },
+    {
+      "id": 4,
+      "query": "Are there any open disputes?",
+      "expected_category": "dispute",
+      "expected_tools": ["list_disputes"],
+      "evaluation_type": "routing_and_tool_selection"
+    },
+    {
+      "id": 5,
+      "query": "What was total sales volume last month?",
+      "expected_category": "report",
+      "expected_tools": [],
+      "evaluation_type": "routing"
+    },
+    {
+      "id": 6,
+      "query": "What is PayPal Sandbox?",
+      "expected_category": "knowledge",
+      "expected_tools": [],
+      "evaluation_type": "rag_routing"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+
+PAYPAL API KNOWLEDGE BASE
+
+1. PAYPAL ORDERS
+
+The PayPal Orders API allows merchants to create and manage
+orders.
+
+The create order operation creates an order with purchase
+details such as amount, currency, and items.
+
+The get order details operation retrieves information about
+an existing order using its order ID.
+
+The capture order operation captures an approved payment.
+An order generally needs buyer approval before capture.
+
+2. PAYPAL INVOICES
+
+The PayPal Invoicing API allows merchants to create and
+manage invoices.
+
+The create invoice operation creates a draft invoice.
+
+The send invoice operation sends an invoice to a recipient.
+
+An invoice may require recipient information, invoicer
+information, currency, item descriptions, and amounts.
+
+3. PAYPAL DISPUTES
+
+The PayPal Disputes API allows merchants to retrieve
+information about customer disputes.
+
+The get dispute operation retrieves details using a dispute ID.
+
+The list disputes operation retrieves a collection of disputes.
+
+4. PAYPAL TRANSACTION REPORTING
+
+The Transaction Search API allows merchants to retrieve
+transaction history.
+
+Transaction searches can use date ranges and transaction
+status filters.
+
+Successful transactions can be used to calculate sales volume.
+
+5. PAYPAL SANDBOX
+
+PayPal Sandbox is a testing environment.
+
+Sandbox transactions are simulated and do not represent
+real payments.
+
+Some PayPal reporting capabilities may not be supported
+in Sandbox mode.

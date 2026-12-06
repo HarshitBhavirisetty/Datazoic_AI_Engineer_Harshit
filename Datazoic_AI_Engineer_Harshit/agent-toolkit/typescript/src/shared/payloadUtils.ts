@@ -1,0 +1,321 @@
+/** Defines payload utils behavior for the PayPal Agent Toolkit. */
+
+import {TypeOf, z} from "zod";
+import {
+    createOrderParameters,
+    createInvoiceParameters,
+    createRecurringSeriesParameters,
+    updateSubscriptionParameters,
+} from "./parameters";
+import { round } from "mathjs";
+import { snakeCase, camelCase } from "lodash";
+import {subscriptionKeys, updateSubscriptionPathMapping} from "./constants";
+import debug from "debug";
+
+const logger = debug('agent-toolkit:payloadUtils');
+
+
+
+
+function compact<T extends Record<string, any>>(obj: T): Partial<T> | undefined {
+    const entries = Object.entries(obj).filter(([, v]) => v !== undefined);
+    return entries.length ? Object.fromEntries(entries) as Partial<T> : undefined;
+}
+
+export function buildCreateInvoicePayload(params: TypeOf<ReturnType<typeof createInvoiceParameters>>) {
+    const currency_code = params.currency_code;
+
+    const invoicer = compact({
+        business_name: params.invoicer_business_name,
+        name: compact({ given_name: params.invoicer_given_name, surname: params.invoicer_surname }),
+        address: compact({
+            address_line_1: params.invoicer_address_line_1,
+            address_line_2: params.invoicer_address_line_2,
+            admin_area_2: params.invoicer_city,
+            admin_area_1: params.invoicer_state,
+            postal_code: params.invoicer_postal_code,
+            country_code: params.invoicer_country_code,
+        }),
+        email_address: params.invoicer_email_address,
+        tax_id: params.invoicer_tax_id,
+    });
+
+    const paymentMethodOverrides = params.enable_pay_by_bank
+        ? [compact({
+            payment_method_type: "PAY_BY_BANK",
+            enabled: true,
+            rules: params.pay_by_bank_exclusive_above_threshold
+                ? [{ rule_type: "EXCLUSIVE_ABOVE_AMOUNT_THRESHOLD", rule_value: "true" }]
+                : undefined,
+        })]
+        : undefined;
+
+    const partialPayment = params.allow_partial_payment !== undefined
+        ? compact({
+            allow_partial_payment: params.allow_partial_payment,
+            minimum_amount_due: params.minimum_partial_payment_amount !== undefined
+                ? { currency_code, value: params.minimum_partial_payment_amount }
+                : undefined,
+        })
+        : undefined;
+
+    const configuration = compact({
+        allow_tip: params.allow_tip,
+        theme: params.theme_color !== undefined ? { primary_color: params.theme_color } : undefined,
+        payment_method_overrides: paymentMethodOverrides,
+        partial_payment: partialPayment,
+    });
+
+    const amount = params.shipping_cost !== undefined
+        ? { breakdown: { shipping: { amount: { currency_code, value: params.shipping_cost } } } }
+        : undefined;
+
+    return compact({
+        detail: compact({
+            reference: params.reference,
+            invoice_number: params.invoice_number,
+            invoice_date: params.invoice_date,
+            currency_code,
+            note: params.note,
+        }),
+        invoicer,
+        primary_recipients: params.primary_recipients,
+        items: params.items,
+        configuration,
+        amount,
+    });
+}
+
+export function buildCreateRecurringSeriesPayload(params: TypeOf<ReturnType<typeof createRecurringSeriesParameters>>) {
+    const currency_code = params.currency_code;
+
+    const invoicer = compact({
+        business_name: params.invoicer_business_name,
+        name: compact({ given_name: params.invoicer_given_name, surname: params.invoicer_surname }),
+        address: compact({
+            address_line_1: params.invoicer_address_line_1,
+            address_line_2: params.invoicer_address_line_2,
+            admin_area_2: params.invoicer_city,
+            admin_area_1: params.invoicer_state,
+            postal_code: params.invoicer_postal_code,
+            country_code: params.invoicer_country_code,
+        }),
+        email_address: params.invoicer_email_address,
+        tax_id: params.invoicer_tax_id,
+    });
+
+    const partialPayment = params.allow_partial_payment !== undefined
+        ? compact({
+            allow_partial_payment: params.allow_partial_payment,
+            minimum_amount_due: params.minimum_partial_payment_amount !== undefined
+                ? { currency_code, value: params.minimum_partial_payment_amount }
+                : undefined,
+        })
+        : undefined;
+
+    const configuration = compact({
+        allow_tip: params.allow_tip,
+        partial_payment: partialPayment,
+    });
+
+    const amount = params.shipping_cost !== undefined
+        ? { breakdown: { shipping: { amount: { currency_code, value: params.shipping_cost } } } }
+        : undefined;
+
+    return {
+        plan_detail: compact({
+            frequency: {
+                interval_unit: params.interval_unit,
+                interval_count: params.interval_count,
+            },
+            start_series_date: params.start_series_date,
+            total_cycles: params.total_cycles,
+        }),
+        recurring_info: compact({
+            detail: compact({
+                reference: params.reference,
+                currency_code,
+                note: params.note,
+            }),
+            invoicer,
+            primary_recipients: params.primary_recipients,
+            items: params.items,
+            configuration,
+            amount,
+        }),
+    };
+}
+
+export function parseOrderDetails(params: TypeOf<ReturnType<typeof createOrderParameters>>) {
+    try {
+        const currCode = params.currencyCode;
+        let items: any[] = [];
+        const subTotal = params.items.reduce((sum, item) => sum + item.itemCost * item.quantity, 0);
+        const shippingCost = params.shippingCost || 0;
+        const taxAmount = params.items.reduce((sum, item) => sum + item.itemCost * item.taxPercent * item.quantity / 100, 0)
+        const discount = params.discount || 0;
+        const total = subTotal + taxAmount + shippingCost - discount;
+        const amountBreakdown = {
+            item_total: {
+                value: round(subTotal, 2).toString(),
+                currency_code: currCode
+            },
+            shipping: {
+                value: round(shippingCost, 2).toString(),
+                currency_code: currCode
+            },
+            tax_total: {
+                value: round(taxAmount, 2).toString(),
+                currency_code: currCode
+            },
+            discount: {
+                value: round(discount, 2).toString(),
+                currency_code: currCode
+            },
+        }
+        params.items.forEach(item => {
+            items.push({
+                name: item.name,
+                description: item.description,
+                unit_amount: {
+                    value: item.itemCost.toString() || '0',
+                    currency_code: currCode
+                },
+                quantity: item.quantity.toString() || '1',
+                tax: {
+                    value: round((item.itemCost * item.taxPercent) / 100, 2).toString() || '0',
+                    currency_code: currCode
+                }
+            })
+        })
+        const basePurchaseUnit = {
+            amount: {
+                value: round(total, 2).toString(),
+                currency_code: currCode,
+                breakdown: amountBreakdown
+            },
+            items: items,
+        }
+
+        const purchaseUnit = params.shippingAddress
+            ? { ...basePurchaseUnit, shipping: { address: params.shippingAddress } }
+            : basePurchaseUnit;
+        const request: {
+            intent: 'CAPTURE';
+            purchase_units: Array<typeof purchaseUnit>;
+            payment_source?: {
+                paypal: {
+                    experience_context: {
+                        return_url?: string;
+                        cancel_url?: string;
+                    };
+                };
+            };
+        } = {
+            intent: 'CAPTURE',
+            purchase_units: [purchaseUnit],
+        }
+        if (params.returnUrl || params.cancelUrl) {
+
+            request.payment_source = {
+                paypal: {
+                    experience_context: {
+                        return_url: params.returnUrl,
+                        cancel_url: params.cancelUrl
+                    }
+                }
+            }
+        }
+        return request;
+    } catch (error) {
+        console.error(error);
+        throw new Error('Failed to parse order details');
+    }
+}
+
+type opType = {
+    op: string,
+    path: string,
+    value?: any
+}
+
+const subscriptionKeysWithAddOperations = [subscriptionKeys.customId, subscriptionKeys.taxesInclusive, subscriptionKeys.taxesPercentage, subscriptionKeys.shippingAmount, subscriptionKeys.shippingAddress]
+
+
+export const parseUpdateSubscriptionPayload = (params: TypeOf<ReturnType<typeof updateSubscriptionParameters>>, subscriptionDetails: any) => {
+
+    const currCode = params.currency_code || "USD";
+    const operations = [];
+
+    for(let key in params){
+        if(key === subscriptionKeys.subscriptionId || key === subscriptionKeys.currencyCode) continue;
+        const path = updateSubscriptionPathMapping[key];
+        if(!path) {
+            throw new Error(`Unsupported field for update: ${key}`);
+        }
+
+        let op = "replace";
+
+        if(subscriptionKeysWithAddOperations.includes(key as subscriptionKeys)){
+            const pathArray = path.split("/");
+            pathArray.shift()
+            const doesValueExist = pathArray.reduce((obj, key) => obj?.[key], subscriptionDetails);
+            if(doesValueExist === undefined) op = "add";
+        }
+
+        let opItem: opType = { op, path}
+        let opValue = params[key as keyof typeof params];
+
+
+        if(key === subscriptionKeys.fixedPrice){
+            const fixedPrice = typeof opValue === "object" && opValue !== null
+                ? opValue as { sequence?: number | string; value?: string | number }
+                : undefined;
+            opItem.path = path.replace("{0}", String(fixedPrice?.sequence ?? 1));
+            opValue = fixedPrice?.value;
+        }
+
+
+        if([subscriptionKeys.outstandingBalance, subscriptionKeys.shippingAmount, subscriptionKeys.fixedPrice].includes(key as subscriptionKeys)){
+            opItem.value = {
+                currency_code: currCode,
+                value: opValue
+            }
+        } else{
+            opItem.value = opValue
+        }
+        operations.push(opItem);
+    }
+
+    logger("Update Subscription Operations", JSON.stringify(operations));
+    return operations;
+}
+
+export const toSnakeCaseKeys = (obj: any): any => {
+    if (Array.isArray(obj)) {
+        return obj.map(toSnakeCaseKeys);
+    } else if (typeof obj === "object" && obj !== null) {
+        return Object.fromEntries(
+            Object.entries(obj).map(([key, value]) => [snakeCase(key), toSnakeCaseKeys(value)])
+        );
+    }
+    return obj;
+};
+
+export const toCamelCaseKeys = (obj: any): any => {
+    if (Array.isArray(obj)) {
+        return obj.map(toCamelCaseKeys);
+    } else if (typeof obj === 'object' && obj !== null) {
+        return Object.fromEntries(
+            Object.entries(obj).map(([key, value]) => [camelCase(key), toCamelCaseKeys(value)])
+        );
+    }
+    return obj;
+};
+
+export function toQueryString(params: Record<string, unknown>): string {
+    return Object.entries(params)
+      .filter(([_, value]) => value !== undefined && value !== null)
+      .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+      .join('&');
+  }
